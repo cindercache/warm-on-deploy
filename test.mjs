@@ -379,7 +379,22 @@ test('uncached -> one warning for each reason, with its cells and locations; pas
     `::warning::not cached by your CDN at 2 cell(s) in EWR, LAX (not a failure): ${R4}`,
   ]);
   assert.doesNotMatch(out, /::error::/, out);
-  assert.match(out, /^::notice::CinderCache: warm verified\.$/m);
+  // A mix ends on its warnings: "warm verified" would speak for the cells that were not proven.
+  assert.doesNotMatch(out, /warm verified/, out);
+  assert.strictEqual(out.trim().split('\n').pop(), `::warning::not cached by your CDN at 2 cell(s) in EWR, LAX (not a failure): ${R4}`);
+});
+
+test('proven beside a coverage gap -> passes (exit 0), without the verified line', async () => {
+  const srv = await startMock({
+    status: 'partial',
+    summary: { total: 2, proven: 1, uncached: 0, blocked: 0, failed: 0, inconclusive: 0, unknown: 0, unserved: 1 },
+    results: [proven('EWR', 'https://x/'), { location: 'LAX', state: 'unserved', url: 'https://x/' }],
+  });
+  const { code, out } = await run(`http://127.0.0.1:${srv.address().port}`);
+  srv.close();
+  assert.strictEqual(code, 0, out);
+  assert.match(out, /^::notice::proven warm at 1 of 2 cell\(s\)\.$/m);
+  assert.doesNotMatch(out, /warm verified/, out);
 });
 
 test('uncached in fail-on -> fails (exit 1), as errors and never also as a warning', async () => {

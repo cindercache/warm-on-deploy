@@ -339,8 +339,10 @@ async function main() {
     fail(`warm failed at ${failing.length} cell(s) (fail-on: ${[...failOn].join(',')}).`);
     process.exit(1);
   }
-  if (summary.proven) notice('CinderCache: warm verified.');
-  else warn('CinderCache: nothing was proven warm. The warnings above say why, and the build does not fail.');
+  // The closing line speaks for every cell: a warning when none is proven, "verified" when all are. A mix
+  // has none, since the count and the warnings above already say what was proven and what was not.
+  if (!summary.proven) warn('CinderCache: nothing was proven warm. The warnings above say why, and the build does not fail.');
+  else if (summary.proven === summary.total) notice('CinderCache: warm verified.');
   process.exit(0);
 }
 
