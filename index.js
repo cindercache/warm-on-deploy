@@ -6,10 +6,12 @@
 // Node built-ins (global fetch, fs, process), so there is no build step.
 //
 // Exit policy (three buckets):
-//   proven                  -> pass
-//   blocked / failed        -> fail the build (these are in fail-on by default)
-//   inconclusive / no-cover -> warn, do not fail (an ambiguity or a CinderCache coverage
-//                              gap is not the customer's build to break)
+//   proven                             -> pass
+//   blocked / failed                   -> fail the build (these are in fail-on by default)
+//   uncached / inconclusive / no-cover -> warn, do not fail (a page the customer's CDN does not
+//                                         cache, an ambiguity, or a CinderCache coverage gap is
+//                                         not the customer's build to break)
+// fail-on can move any served outcome into the failing bucket; it never acts on uncovered cells.
 'use strict';
 
 const fs = require('node:fs');
@@ -300,11 +302,30 @@ async function main() {
   const uncovered = results.filter((r) => r.state === 'unserved');
   const lc = (r) => String(r.outcome || '').toLowerCase();
   const failing = results.filter((r) => failOn.has(lc(r)));
+  // The cells of an outcome that only warns. An outcome in fail-on is reported once, as an error below,
+  // never also as "not a failure".
+  const warnOnly = (outcome) => (failOn.has(outcome) ? [] : results.filter((r) => lc(r) === outcome));
+  const because = (reason) => (reason ? `: ${reason}` : '.');
 
   console.log('');
   if (summary.proven) notice(`proven warm at ${summary.proven} of ${summary.total} cell(s).`);
-  for (const r of results.filter((r) => lc(r) === 'inconclusive')) {
-    warn(`inconclusive at ${r.location} (could not classify, so not a failure).`);
+  // A page that the customer's CDN does not cache: ONE line for each reason, with its cells and their
+  // locations, since the table above already names every page. The reasons are grouped in a Map because
+  // the key is the server's text, which on a plain object could be "__proto__". No cap: each line is a
+  // distinct reason, and the log shows the reasons nowhere else.
+  const byReason = new Map();
+  for (const r of warnOnly('uncached')) {
+    const reason = String(r.reason || '');
+    if (!byReason.has(reason)) byReason.set(reason, { cells: 0, locations: new Set() });
+    const g = byReason.get(reason);
+    g.cells++;
+    g.locations.add(String(r.location || '?'));
+  }
+  for (const [reason, g] of byReason) {
+    warn(`not cached by your CDN at ${g.cells} cell(s) in ${[...g.locations].sort().join(', ')} (not a failure)${because(reason)}`);
+  }
+  for (const r of warnOnly('inconclusive')) {
+    warn(`inconclusive at ${r.location} (not a failure)${because(r.reason)}`);
   }
   // Collapse to distinct locations: a multi-URL job produces one unserved cell per URL, and
   // repeating the same location once per URL would read as several separate outages.
@@ -318,7 +339,7 @@ async function main() {
     process.exit(1);
   }
   if (summary.proven) notice('CinderCache: warm verified.');
-  else warn('CinderCache: nothing was proven warm (coverage gaps or inconclusive), so the build does not fail.');
+  else warn('CinderCache: nothing was proven warm. The warnings above say why, and the build does not fail.');
   process.exit(0);
 }
 

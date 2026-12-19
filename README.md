@@ -46,7 +46,7 @@ A cell is one URL at one location, so a job warming several URLs reports several
 
 - `proven`: the cache was verified warm at that cell. The job passes.
 - `blocked` or `failed`: the zone blocked the warmer, or the warm errored. These fail the job by default (configurable with `fail-on`).
-- `inconclusive`, or a cell no CinderCache node served (a coverage gap): a warning, not a failure. The action will not break your build over an ambiguity or a coverage gap.
+- `uncached`, `inconclusive`, or a cell no CinderCache node served (a coverage gap): a warning, not a failure. `uncached` means the page loaded, but your CDN does not cache it. To fail the build on uncached pages, set `fail-on` to `blocked,failed,uncached`.
 
 If the warm job fails overall, the action fails regardless of `fail-on`. The `fail-on` input matches served result outcomes, so it does not act on uncovered cells. If the warm does not finish before `timeout-seconds`, the action warns and passes.
 
