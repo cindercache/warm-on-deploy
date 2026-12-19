@@ -306,27 +306,28 @@ async function main() {
   // never also as "not a failure".
   const warnOnly = (outcome) => (failOn.has(outcome) ? [] : results.filter((r) => lc(r) === outcome));
   const because = (reason) => (reason ? `: ${reason}` : '.');
+  // ONE line for each reason, with its cells and their locations: the table above already names every page,
+  // and GitHub lists only a step's first ten warnings on the run's page. The reasons are grouped in a Map
+  // because the key is the server's text, which on a plain object could be "__proto__". No cap: each line
+  // is a distinct reason, and the log shows the reasons nowhere else.
+  const warnByReason = (outcome, words) => {
+    const byReason = new Map();
+    for (const r of warnOnly(outcome)) {
+      const reason = String(r.reason || '');
+      if (!byReason.has(reason)) byReason.set(reason, { cells: 0, locations: new Set() });
+      const g = byReason.get(reason);
+      g.cells++;
+      g.locations.add(String(r.location || '?'));
+    }
+    for (const [reason, g] of byReason) {
+      warn(`${words} at ${g.cells} cell(s) in ${[...g.locations].sort().join(', ')} (not a failure)${because(reason)}`);
+    }
+  };
 
   console.log('');
   if (summary.proven) notice(`proven warm at ${summary.proven} of ${summary.total} cell(s).`);
-  // A page that the customer's CDN does not cache: ONE line for each reason, with its cells and their
-  // locations, since the table above already names every page. The reasons are grouped in a Map because
-  // the key is the server's text, which on a plain object could be "__proto__". No cap: each line is a
-  // distinct reason, and the log shows the reasons nowhere else.
-  const byReason = new Map();
-  for (const r of warnOnly('uncached')) {
-    const reason = String(r.reason || '');
-    if (!byReason.has(reason)) byReason.set(reason, { cells: 0, locations: new Set() });
-    const g = byReason.get(reason);
-    g.cells++;
-    g.locations.add(String(r.location || '?'));
-  }
-  for (const [reason, g] of byReason) {
-    warn(`not cached by your CDN at ${g.cells} cell(s) in ${[...g.locations].sort().join(', ')} (not a failure)${because(reason)}`);
-  }
-  for (const r of warnOnly('inconclusive')) {
-    warn(`inconclusive at ${r.location} (not a failure)${because(r.reason)}`);
-  }
+  warnByReason('uncached', 'not cached by your CDN');
+  warnByReason('inconclusive', 'inconclusive');
   // Collapse to distinct locations: a multi-URL job produces one unserved cell per URL, and
   // repeating the same location once per URL would read as several separate outages.
   for (const l of new Set(uncovered.map((r) => r.location))) {

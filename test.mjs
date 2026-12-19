@@ -352,6 +352,7 @@ test('custom fail-on and the request body actually carries urls and locations', 
 // is partial, and each cell carries its state beside its outcome.
 const R1 = 'Cloudflare does not cache HTML by default (DYNAMIC). Add a cache rule for pages that look the same to every visitor.';
 const R4 = 'The page\'s Cache-Control header ("private, no-store") tells CDNs not to store it.';
+const R7 = 'Your CDN stored this page, but the copy had expired by the second request (EXPIRED). That happens when its cache time is zero or a few seconds.';
 const R9A = 'The response has no cache status, so it does not show whether a CDN cached this page.';
 const cell = (location, outcome, url, reason) => ({ location, state: outcome, url, outcome, colo: location, reason });
 const proven = (location, url) => ({ location, state: 'verified', url, outcome: 'proven', colo: location, age: 1 });
@@ -391,6 +392,29 @@ test('uncached in fail-on -> fails (exit 1), as errors and never also as a warni
   assert.deepStrictEqual(lines(out, '::warning::not cached by your CDN'), [], out);
 });
 
+test('inconclusive -> one warning for each reason, with its cells and locations; passes (exit 0)', async () => {
+  // LAX comes first, so the sorted list of locations is the code's work and not the fixture's order.
+  const srv = await startMock({
+    status: 'partial',
+    summary: { total: 5, proven: 1, uncached: 0, blocked: 0, failed: 0, inconclusive: 4, unknown: 0, unserved: 0 },
+    results: [
+      cell('LAX', 'inconclusive', 'https://x/', R9A),
+      cell('LAX', 'inconclusive', 'https://x/pricing', R9A),
+      proven('LAX', 'https://x/assets/site.css'),
+      cell('EWR', 'inconclusive', 'https://x/', R9A),
+      cell('EWR', 'inconclusive', 'https://x/pricing', R7),
+    ],
+  });
+  const { code, out } = await run(`http://127.0.0.1:${srv.address().port}`);
+  srv.close();
+  assert.strictEqual(code, 0, out);
+  assert.deepStrictEqual(lines(out, '::warning::inconclusive'), [
+    `::warning::inconclusive at 3 cell(s) in EWR, LAX (not a failure): ${R9A}`,
+    `::warning::inconclusive at 1 cell(s) in EWR (not a failure): ${R7}`,
+  ]);
+  assert.doesNotMatch(out, /::error::/, out);
+});
+
 test('an older control plane (no uncached counter, no uncached cell) passes and warns as before, with reasons', async () => {
   const srv = await startMock({
     status: 'partial',
@@ -405,8 +429,8 @@ test('an older control plane (no uncached counter, no uncached cell) passes and 
   srv.close();
   assert.strictEqual(code, 0, out);
   assert.deepStrictEqual(lines(out, '::warning::inconclusive'), [
-    `::warning::inconclusive at IAD (not a failure): ${R9A}`,
-    '::warning::inconclusive at ORD (not a failure).',
+    `::warning::inconclusive at 1 cell(s) in IAD (not a failure): ${R9A}`,
+    '::warning::inconclusive at 1 cell(s) in ORD (not a failure).',
   ]);
   assert.ok(out.split('\n').includes('::warning::no CinderCache coverage at LAX yet (not a failure).'), out);
   assert.doesNotMatch(out, /not cached by your CDN/, out);
@@ -456,7 +480,7 @@ test('a hostile reason on an uncached or inconclusive cell cannot forge a comman
   assert.doesNotMatch(out, /%0[aAdD]/, `an encoded newline reached the log:\n${out}`);
   assert.ok(!out.includes('\r'), 'a carriage return reached the log');
   assert.strictEqual(lines(out, '::warning::not cached by your CDN at 1 cell(s) in EWR (not a failure): ').length, 6, out);
-  assert.strictEqual(lines(out, '::warning::inconclusive at EWR (not a failure): ').length, 3, out);
+  assert.strictEqual(lines(out, '::warning::inconclusive at 1 cell(s) in EWR (not a failure): ').length, 3, out);
   for (const key of ['__proto__', 'constructor']) {
     assert.strictEqual(lines(out, `::warning::not cached by your CDN at 1 cell(s) in EWR (not a failure): ${key}`).length, 1, key);
   }
