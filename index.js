@@ -341,7 +341,10 @@ async function main() {
   }
   // The closing line speaks for every cell: a warning when none is proven, "verified" when all are. A mix
   // has none, since the count and the warnings above already say what was proven and what was not.
-  if (!summary.proven) warn('CinderCache: nothing was proven warm. The warnings above say why, and the build does not fail.');
+  // A job with no cells has no warning above to point at: the deploy had only sitemaps left to warm from, and
+  // none gave a page. The proof does not say why, and the job page does.
+  if (summary.total === 0) warn("CinderCache: no pages were warmed, and the build does not fail. The job page on the dashboard lists each sitemap's result.");
+  else if (!summary.proven) warn('CinderCache: nothing was proven warm. The warnings above say why, and the build does not fail.');
   else if (summary.proven === summary.total) notice('CinderCache: warm verified.');
   process.exit(0);
 }

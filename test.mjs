@@ -468,6 +468,22 @@ test('nothing proven -> the warnings say why, and the last line says the build d
   assert.strictEqual(last, '::warning::CinderCache: nothing was proven warm. The warnings above say why, and the build does not fail.');
 });
 
+// The summary and the empty results are what the control plane sends for a deploy whose sitemaps gave no
+// pages, with no reason.
+test('no cells -> the one warning is a last line of its own, pointing at the job page (exit 0)', async () => {
+  const srv = await startMock({
+    status: 'partial',
+    summary: { total: 0, proven: 0, uncached: 0, blocked: 0, failed: 0, inconclusive: 0, unknown: 0, unserved: 0 },
+    results: [],
+  });
+  const { code, out } = await run(`http://127.0.0.1:${srv.address().port}`);
+  srv.close();
+  assert.strictEqual(code, 0, out);
+  const last = "::warning::CinderCache: no pages were warmed, and the build does not fail. The job page on the dashboard lists each sitemap's result.";
+  assert.deepStrictEqual(lines(out, '::warning::'), [last]);
+  assert.strictEqual(out.trim().split('\n').pop(), last);
+});
+
 test('a hostile reason on an uncached or inconclusive cell cannot forge a command or lose its line', async () => {
   // Each reason is the server's text. A newline, an encoded newline and a carriage return each try to
   // start a command; %250A is the encoded form encoded once more; __proto__ and constructor are keys
